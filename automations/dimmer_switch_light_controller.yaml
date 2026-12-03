@@ -1,0 +1,266 @@
+blueprint:
+  name: Dimmer Switch Light Controller
+  description: >-
+    Control target lights with any 4-button dimmer switch using Home
+    Assistant's native button triggers (button.pressed and button.held).
+    Supports short press On/Off, short press step dimming, continuous
+    press-and-hold fine dimming, and long-press On/Off toggling of an
+    auto-brightness automation with a visual blink confirmation.
+  domain: automation
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    on_button:
+      name: On Button
+      description: Select the On button entity (event or button entity).
+      selector:
+        entity:
+          filter:
+            - domain: event
+              device_class: button
+            - domain: button
+    off_button:
+      name: Off Button
+      description: Select the Off button entity (event or button entity).
+      selector:
+        entity:
+          filter:
+            - domain: event
+              device_class: button
+            - domain: button
+    dim_up_button:
+      name: Dim Up Button
+      description: Select the Dim Up button entity (event or button entity).
+      selector:
+        entity:
+          filter:
+            - domain: event
+              device_class: button
+            - domain: button
+    dim_down_button:
+      name: Dim Down Button
+      description: Select the Dim Down button entity (event or button entity).
+      selector:
+        entity:
+          filter:
+            - domain: event
+              device_class: button
+            - domain: button
+    target_light:
+      name: Target Light(s)
+      description: Select the light(s) or area to control.
+      selector:
+        target:
+          entity:
+            domain: light
+    target_auto_brightness_automation:
+      name: Target Auto Brightness Automation
+      description: >-
+        (Optional) Select the auto-brightness automation to turn on/off on
+        long-press of the On/Off buttons.
+      default: {}
+      selector:
+        target:
+          entity:
+            domain: automation
+    short_dim_step_pct:
+      name: Short Press Dimming Step
+      description: Brightness change percentage per short press of Dim Up/Down.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    hold_dim_step_pct:
+      name: Hold Dimming Step
+      description: Brightness change percentage per repeat interval while holding Dim Up/Down.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 25
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    hold_dim_interval:
+      name: Hold Dimming Repeat Interval
+      description: >-
+        How often brightness updates repeat while holding Dim Up or Dim Down
+        (must be > 0 and < 30 seconds).
+      default:
+        milliseconds: 500
+      selector:
+        duration:
+          enable_millisecond: true
+    transition_seconds:
+      name: Transition Duration
+      description: Transition time (in seconds) for short-press On/Off and step dimming.
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.5
+          unit_of_measurement: s
+          mode: slider
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: button.pressed
+    target:
+      entity_id: !input on_button
+    id: short_press_lights_on
+
+  - trigger: button.pressed
+    target:
+      entity_id: !input off_button
+    id: short_press_lights_off
+
+  - trigger: button.pressed
+    target:
+      entity_id: !input dim_up_button
+    id: short_press_dim_up
+
+  - trigger: button.pressed
+    target:
+      entity_id: !input dim_down_button
+    id: short_press_dim_down
+
+  - trigger: button.held
+    target:
+      entity_id: !input dim_up_button
+    options:
+      interval: !input hold_dim_interval
+    id: long_press_dim_up
+
+  - trigger: button.held
+    target:
+      entity_id: !input dim_down_button
+    options:
+      interval: !input hold_dim_interval
+    id: long_press_dim_down
+
+  - trigger: button.held
+    target:
+      entity_id: !input on_button
+    id: long_press_lights_on
+
+  - trigger: button.held
+    target:
+      entity_id: !input off_button
+    id: long_press_lights_off
+
+variables:
+  short_dim_step_pct: !input short_dim_step_pct
+  hold_dim_step_pct: !input hold_dim_step_pct
+  hold_dim_interval: !input hold_dim_interval
+  transition_seconds: !input transition_seconds
+  target_auto_brightness_automation: !input target_auto_brightness_automation
+  hold_transition_seconds: >-
+    {% if hold_dim_interval is mapping %}
+      {{ (
+           (hold_dim_interval.get('hours', 0) | float(0)) * 3600
+           + (hold_dim_interval.get('minutes', 0) | float(0)) * 60
+           + (hold_dim_interval.get('seconds', 0) | float(0))
+           + (hold_dim_interval.get('milliseconds', 0) | float(0)) / 1000
+         ) | round(2) }}
+    {% else %}
+      0.5
+    {% endif %}
+
+conditions: []
+
+actions:
+  - choose:
+      - conditions:
+          - "{{ trigger.id == 'long_press_dim_up' }}"
+        sequence:
+          - action: light.turn_on
+            target: !input target_light
+            data:
+              brightness_step_pct: "{{ hold_dim_step_pct | int }}"
+              transition: "{{ hold_transition_seconds }}"
+
+      - conditions:
+          - "{{ trigger.id == 'short_press_dim_up' }}"
+        sequence:
+          - action: light.turn_on
+            target: !input target_light
+            data:
+              brightness_step_pct: "{{ short_dim_step_pct | int }}"
+              transition: "{{ transition_seconds | float }}"
+
+      - conditions:
+          - "{{ trigger.id == 'long_press_dim_down' }}"
+        sequence:
+          - action: light.turn_on
+            target: !input target_light
+            data:
+              brightness_step_pct: "{{ -(hold_dim_step_pct | int) }}"
+              transition: "{{ hold_transition_seconds }}"
+
+      - conditions:
+          - "{{ trigger.id == 'short_press_dim_down' }}"
+        sequence:
+          - action: light.turn_on
+            target: !input target_light
+            data:
+              brightness_step_pct: "{{ -(short_dim_step_pct | int) }}"
+              transition: "{{ transition_seconds | float }}"
+
+      - conditions:
+          - "{{ trigger.id == 'short_press_lights_off' }}"
+        sequence:
+          - action: light.turn_off
+            target: !input target_light
+            data:
+              transition: "{{ transition_seconds | float }}"
+
+      - conditions:
+          - "{{ trigger.id == 'short_press_lights_on' }}"
+        sequence:
+          - action: light.turn_on
+            target: !input target_light
+            data:
+              transition: "{{ transition_seconds | float }}"
+
+      - conditions:
+          - "{{ trigger.id == 'long_press_lights_on' }}"
+        sequence:
+          - condition: template
+            value_template: >-
+              {{ target_auto_brightness_automation is mapping
+                 and target_auto_brightness_automation | length > 0 }}
+          - action: light.turn_off
+            target: !input target_light
+          - delay:
+              milliseconds: 100
+          - action: light.turn_on
+            target: !input target_light
+          - action: automation.turn_on
+            target: !input target_auto_brightness_automation
+          - delay:
+              milliseconds: 500
+
+      - conditions:
+          - "{{ trigger.id == 'long_press_lights_off' }}"
+        sequence:
+          - condition: template
+            value_template: >-
+              {{ target_auto_brightness_automation is mapping
+                 and target_auto_brightness_automation | length > 0 }}
+          - action: light.turn_off
+            target: !input target_light
+          - delay:
+              milliseconds: 100
+          - action: light.turn_on
+            target: !input target_light
+          - action: automation.turn_off
+            target: !input target_auto_brightness_automation
+          - delay:
+              milliseconds: 500

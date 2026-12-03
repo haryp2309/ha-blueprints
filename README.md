@@ -69,6 +69,20 @@ Syncs light colors to a media player's album art (such as Spotify) using Home As
 > [!NOTE]
 > Requires the built-in Home Assistant [`color_extractor`](https://www.home-assistant.io/integrations/color_extractor/) integration, with your Home Assistant base URL (or external artwork domain) permitted under `allowlist_external_urls` in `configuration.yaml`.
 
+---
+
+### 5. Dimmer Switch Light Controller (`automations/dimmer_switch_light_controller.yaml`)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fharyp2309%2Fha-blueprints%2Fblob%2Fmain%2Fautomations%2Fdimmer_switch_light_controller.yaml)
+
+Controls target lights with any 4-button dimmer switch using Home Assistant 2026.12's native button triggers (`button.pressed` and `button.held`)—no ZHA-specific IEEE addresses or raw cluster event matching required.
+
+**Features:**
+- **Standardized Button Triggers**: Uses `button.pressed` and `button.held` for `event` (`device_class: button`) and `button` entities across ZHA, Matter, Hue, Zigbee2MQTT, and other integrations.
+- **Short Press On/Off & Step Dimming**: Configurable transition duration and short-press dimming step percentage (default `10%`).
+- **Smooth Continuous Hold Dimming**: Uses `button.held` with a configurable `options.interval` (default `500 ms`) and hold step percentage (default `5%`) so holding Dim Up/Down smoothly ramps brightness continuously.
+- **Auto-Brightness Toggle**: Long-pressing On or Off enables or disables an optional auto-brightness automation with a quick blink confirmation.
+
 ## Manual Import Instructions
 
 1. In Home Assistant, go to **Settings** -> **Automations & Scenes** -> **Blueprints**.
