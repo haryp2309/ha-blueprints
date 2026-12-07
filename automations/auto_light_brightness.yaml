@@ -1,0 +1,182 @@
+blueprint:
+  name: Auto Light Brightness
+  description: >-
+    Automatically adjusts the brightness of selected lights based on the time
+    of day, smoothly dimming during the evening window and brightening during
+    the morning window whenever the lights are on.
+  domain: automation
+  homeassistant:
+    min_version: "2024.8.0"
+  input:
+    target_lights:
+      name: Lights
+      description: One or more lights or light groups to automatically adjust.
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    enable_switch:
+      name: Enable switch helper
+      description: >-
+        (Optional) Switch or input_boolean helper that enables or disables
+        automatic brightness updates. Leave empty to control purely via the
+        automation's own on/off state.
+      default: ""
+      selector:
+        entity:
+          domain:
+            - input_boolean
+            - switch
+          multiple: false
+    high_brightness_pct:
+      name: Day (high) brightness
+      description: Target brightness percentage during daytime hours.
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    low_brightness_pct:
+      name: Night (low) brightness
+      description: Target brightness percentage during nighttime hours.
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    evening_start_time:
+      name: Evening dimming start
+      description: Time when brightness begins gradually dimming toward night brightness.
+      default: "18:00:00"
+      selector:
+        time:
+    night_start_time:
+      name: Night low-brightness start
+      description: Time when dimming completes and night brightness is reached.
+      default: "21:00:00"
+      selector:
+        time:
+    morning_start_time:
+      name: Morning brightening start
+      description: Time when brightness begins gradually rising toward day brightness.
+      default: "03:00:00"
+      selector:
+        time:
+    day_start_time:
+      name: Day high-brightness start
+      description: Time when brightening completes and day brightness is reached.
+      default: "05:00:00"
+      selector:
+        time:
+    transition_seconds:
+      name: Transition duration
+      description: Smooth transition time (in seconds) when adjusting brightness.
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 60
+          step: 0.5
+          unit_of_measurement: s
+          mode: slider
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  enable_switch: !input enable_switch
+
+triggers:
+  - trigger: time_pattern
+    hours: "*"
+    minutes: "*"
+  - trigger: template
+    value_template: "{{ is_state(this.entity_id, 'on') }}"
+  - trigger: state
+    entity_id: !input target_lights
+    to: "on"
+  - trigger: template
+    value_template: "{{ enable_switch is string and enable_switch != '' and is_state(enable_switch, 'on') }}"
+
+variables:
+  target_lights: !input target_lights
+  enable_switch: !input enable_switch
+  high_brightness_pct: !input high_brightness_pct
+  low_brightness_pct: !input low_brightness_pct
+  evening_start_time: !input evening_start_time
+  night_start_time: !input night_start_time
+  morning_start_time: !input morning_start_time
+  day_start_time: !input day_start_time
+  transition_seconds: !input transition_seconds
+  light_list: "{{ [target_lights] if target_lights is string else target_lights }}"
+  on_lights: "{{ light_list | select('is_state', 'on') | list }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ enable_switch is not string
+         or enable_switch == ''
+         or is_state(enable_switch, 'on') }}
+  - condition: template
+    value_template: "{{ on_lights | count > 0 }}"
+
+actions:
+  - variables:
+      val_high: "{{ high_brightness_pct | float(100) }}"
+      val_low: "{{ low_brightness_pct | float(30) }}"
+      t_evening: >-
+        {% set p = (evening_start_time | string).split(':') %}
+        {{ (p[0] | int(18)) * 60 + (p[1] | int(0)) }}
+      t_night: >-
+        {% set p = (night_start_time | string).split(':') %}
+        {{ (p[0] | int(21)) * 60 + (p[1] | int(0)) }}
+      t_morning: >-
+        {% set p = (morning_start_time | string).split(':') %}
+        {{ (p[0] | int(3)) * 60 + (p[1] | int(0)) }}
+      t_day: >-
+        {% set p = (day_start_time | string).split(':') %}
+        {{ (p[0] | int(5)) * 60 + (p[1] | int(0)) }}
+      current_min: "{{ now().hour * 60 + now().minute }}"
+      brightness: >-
+        {% set ev_dur = (t_night - t_evening) % 1440 %}
+        {% set ev_elapsed = (current_min - t_evening) % 1440 %}
+        {% set ni_dur = (t_morning - t_night) % 1440 %}
+        {% set ni_elapsed = (current_min - t_night) % 1440 %}
+        {% set mo_dur = (t_day - t_morning) % 1440 %}
+        {% set mo_elapsed = (current_min - t_morning) % 1440 %}
+        {% if ev_dur > 0 and ev_elapsed < ev_dur %}
+          {% set progress = ev_elapsed / ev_dur %}
+          {% set raw_b = val_high - (progress * (val_high - val_low)) %}
+        {% elif ni_dur > 0 and ni_elapsed < ni_dur %}
+          {% set raw_b = val_low %}
+        {% elif mo_dur > 0 and mo_elapsed < mo_dur %}
+          {% set progress = mo_elapsed / mo_dur %}
+          {% set raw_b = val_low + (progress * (val_high - val_low)) %}
+        {% else %}
+          {% set raw_b = val_high %}
+        {% endif %}
+        {{ [1, [raw_b | round(0) | int, 100] | min] | max }}
+      target_255: "{{ ((brightness | float) * 255 / 100) | round(0) | int }}"
+      lights_to_update: >-
+        {% set ns = namespace(items=[]) %}
+        {% for l in on_lights %}
+          {% set curr = state_attr(l, 'brightness') %}
+          {% if curr is not number or ((curr | float) - (target_255 | float)) | abs >= 2 %}
+            {% set ns.items = ns.items + [l] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.items }}
+  - condition: template
+    value_template: "{{ lights_to_update | count > 0 }}"
+  - action: light.turn_on
+    target:
+      entity_id: "{{ lights_to_update }}"
+    data:
+      brightness_pct: "{{ brightness }}"
+      transition: "{{ transition_seconds | float(1) }}"

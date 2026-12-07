@@ -83,6 +83,19 @@ Controls target lights with any 4-button dimmer switch using Home Assistant 2026
 - **Smooth Continuous Hold Dimming**: Uses `button.held` with a configurable `options.interval` (default `500 ms`) and hold step percentage (default `5%`) so holding Dim Up/Down smoothly ramps brightness continuously.
 - **Auto-Brightness Toggle**: Long-pressing On or Off enables or disables an optional auto-brightness automation with a quick blink confirmation.
 
+---
+
+### 6. Auto Light Brightness (`automations/auto_light_brightness.yaml`)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fharyp2309%2Fha-blueprints%2Fblob%2Fmain%2Fautomations%2Fauto_light_brightness.yaml)
+
+Automatically adjusts the brightness of selected lights based on the time of day, smoothly dimming in the evening and brightening in the morning whenever the lights are on.
+
+**Features:**
+- **Configurable Schedule & Brightness Range**: Set day (`100%`) and night (`30%`) brightness levels along with evening, night, morning, and day transition times (supports schedules crossing midnight).
+- **Optional Master Enable Switch**: Gate updates with an `input_boolean` or `switch` helper, or leave empty to control solely via the automation's own toggle.
+- **Instant & Efficient Updates**: Adjusts immediately when lights turn on, the automation is enabled, or the enable switch turns on, and skips redundant `light.turn_on` calls when brightness already matches.
+
 ## Manual Import Instructions
 
 1. In Home Assistant, go to **Settings** -> **Automations & Scenes** -> **Blueprints**.
