@@ -96,6 +96,20 @@ Automatically adjusts the brightness of selected lights based on the time of day
 - **Optional Master Enable Switch**: Gate updates with an `input_boolean` or `switch` helper, or leave empty to control solely via the automation's own toggle.
 - **Instant & Efficient Updates**: Adjusts immediately when lights turn on, the automation is enabled, or the enable switch turns on, and skips redundant `light.turn_on` calls when brightness already matches.
 
+---
+
+### 7. Blinds Open Before Alarm (`automations/blinds_open_before_alarm.yaml`)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fharyp2309%2Fha-blueprints%2Fblob%2Fmain%2Fautomations%2Fblinds_open_before_alarm.yaml)
+
+Gradually opens one or more blinds/covers in timed increments ahead of a scheduled alarm, optionally lowering motor speed during the gentle wake-up open and restoring it afterward.
+
+**Features:**
+- **Flexible Alarm & Lead Time**: Works with timestamp alarm sensors (e.g., Sleep as Android or phone next alarm) and `input_datetime` helpers with a configurable lead time (default `30 min`).
+- **Configurable Stepped Opening**: Customize target open position (default `100%`), open duration per step (`10 s`), pause between steps (`5 min`), and a maximum steps safety limit (`15`).
+- **Optional Motor Speed Control**: Switch a `select` entity to a quiet opening speed (e.g., `Low`) before starting and restore a target option (e.g., `High`, or the prior speed if left blank) once finished.
+- **Presence & Zone Filtering**: Optionally require one or more selected `person` entities to be inside a chosen `zone` (defaults to `zone.home`).
+
 ## Manual Import Instructions
 
 1. In Home Assistant, go to **Settings** -> **Automations & Scenes** -> **Blueprints**.

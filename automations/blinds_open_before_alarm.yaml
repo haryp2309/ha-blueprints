@@ -1,0 +1,294 @@
+blueprint:
+  name: Blinds Open Before Alarm
+  description: >-
+    Gradually opens one or more blinds/covers in timed increments ahead of a
+    scheduled alarm, optionally switching a motor speed select entity to a
+    quiet/low speed while opening and restoring it afterward.
+  domain: automation
+  homeassistant:
+    min_version: "2024.8.0"
+  input:
+    alarm_sensor:
+      name: Alarm sensor or time helper
+      description: >-
+        Timestamp sensor (e.g., Sleep as Android or phone next alarm sensor) or
+        input_datetime helper that defines when the alarm goes off.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: timestamp
+            - domain: input_datetime
+    lead_time_minutes:
+      name: Minutes before alarm to start
+      description: How many minutes before the scheduled alarm to begin opening the blinds.
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: min
+          mode: slider
+    target_covers:
+      name: Blinds / Covers
+      description: One or more cover entities to gradually open before the alarm.
+      selector:
+        entity:
+          domain: cover
+          multiple: true
+    target_position:
+      name: Target open position
+      description: Target cover position percentage to open up to.
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    open_step_seconds:
+      name: Move duration per step
+      description: How many seconds to open the blinds during each step before stopping.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: s
+          mode: slider
+    step_wait_minutes:
+      name: Pause between steps
+      description: Wait duration (in minutes) between each opening step.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 30
+          step: 0.5
+          unit_of_measurement: min
+          mode: slider
+    max_steps:
+      name: Maximum steps safety limit
+      description: Maximum number of open/stop cycles before stopping the automation.
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 50
+          step: 1
+          mode: slider
+    speed_select_entity:
+      name: Motor speed select entity
+      description: >-
+        (Optional) Select entity that controls the blind motor speed. Leave
+        empty if your blinds do not have a speed setting.
+      default: ""
+      selector:
+        entity:
+          domain: select
+          multiple: false
+    opening_speed_option:
+      name: Speed option while opening
+      description: Option name to select before opening begins (e.g., Low).
+      default: "Low"
+      selector:
+        text:
+    restore_speed_option:
+      name: Speed option to restore afterward
+      description: >-
+        Option name to restore after opening finishes (e.g., High). Leave empty
+        to restore whichever speed option was active before starting.
+      default: "High"
+      selector:
+        text:
+    person_entities:
+      name: People who must be in the zone
+      description: >-
+        (Optional) Only open the blinds if at least one of these people is in
+        the required zone. Leave empty to always run regardless of presence.
+      default: []
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    required_zone:
+      name: Required zone
+      description: Zone that at least one selected person must be in to run.
+      default: zone.home
+      selector:
+        entity:
+          domain: zone
+          multiple: false
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  alarm_sensor: !input alarm_sensor
+  lead_time_minutes: !input lead_time_minutes
+
+triggers:
+  - trigger: template
+    value_template: >-
+      {% set raw = states(alarm_sensor) %}
+      {% if raw in ['unknown', 'unavailable', 'none', ''] %}
+        false
+      {% else %}
+        {% set alarm_dt = raw | as_datetime %}
+        {% if alarm_dt is not none %}
+          {% set alarm_local = alarm_dt | as_local %}
+        {% else %}
+          {% set today_dt = today_at(raw) %}
+          {% set alarm_local = today_dt + timedelta(days=1) if today_dt is not none and today_dt < now() else today_dt %}
+        {% endif %}
+        {% if alarm_local is not none %}
+          {% set start_dt = alarm_local - timedelta(minutes=(lead_time_minutes | int(30))) %}
+          {{ now().replace(second=0, microsecond=0) == start_dt.replace(second=0, microsecond=0) }}
+        {% else %}
+          false
+        {% endif %}
+      {% endif %}
+
+variables:
+  alarm_sensor: !input alarm_sensor
+  lead_time_minutes: !input lead_time_minutes
+  target_covers: !input target_covers
+  target_position: !input target_position
+  open_step_seconds: !input open_step_seconds
+  step_wait_minutes: !input step_wait_minutes
+  max_steps: !input max_steps
+  speed_select_entity: !input speed_select_entity
+  opening_speed_option: !input opening_speed_option
+  restore_speed_option: !input restore_speed_option
+  person_entities: !input person_entities
+  required_zone: !input required_zone
+  cover_list: "{{ [target_covers] if target_covers is string else target_covers }}"
+  has_speed_select: >-
+    {{ speed_select_entity is string
+       and speed_select_entity != ''
+       and states(speed_select_entity) not in ['unknown', 'unavailable'] }}
+
+conditions:
+  - alias: Check presence in required zone if people are selected
+    condition: template
+    value_template: >-
+      {% set persons_in_zone = state_attr(required_zone, 'persons') | default([], true) %}
+      {{ person_entities | count == 0
+         or (person_entities | select('in', persons_in_zone) | list | count > 0) }}
+  - alias: Check that at least one cover is below target position
+    condition: template
+    value_template: >-
+      {% set ns = namespace(needs_open=false) %}
+      {% for c in cover_list %}
+        {% if states(c) not in ['unavailable', 'unknown'] %}
+          {% set pos = state_attr(c, 'current_position') %}
+          {% if (pos is number and pos < (target_position | float(100))) or (pos is not number and not is_state(c, 'open')) %}
+            {% set ns.needs_open = true %}
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.needs_open }}
+
+actions:
+  - variables:
+      original_speed: "{{ states(speed_select_entity) if has_speed_select else '' }}"
+      final_speed: >-
+        {{ restore_speed_option
+           if (restore_speed_option is string and restore_speed_option != '')
+           else original_speed }}
+      wait_seconds: "{{ ((step_wait_minutes | float(5)) * 60) | round(0) | int }}"
+
+  - alias: Set motor speed for quiet opening if configured
+    if:
+      - condition: template
+        value_template: >-
+          {{ has_speed_select
+             and opening_speed_option is string
+             and opening_speed_option != '' }}
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ speed_select_entity }}"
+        data:
+          option: "{{ opening_speed_option }}"
+
+  - alias: Gradually open blinds in timed steps until target position is reached
+    repeat:
+      while:
+        - condition: template
+          value_template: "{{ repeat.index <= (max_steps | int(15)) }}"
+        - condition: template
+          value_template: >-
+            {% set ns = namespace(needs_open=false) %}
+            {% for c in cover_list %}
+              {% if states(c) not in ['unavailable', 'unknown'] %}
+                {% set pos = state_attr(c, 'current_position') %}
+                {% if (pos is number and pos < (target_position | float(100))) or (pos is not number and not is_state(c, 'open')) %}
+                  {% set ns.needs_open = true %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.needs_open }}
+      sequence:
+        - variables:
+            covers_to_open: >-
+              {% set ns = namespace(items=[]) %}
+              {% for c in cover_list %}
+                {% if states(c) not in ['unavailable', 'unknown'] %}
+                  {% set pos = state_attr(c, 'current_position') %}
+                  {% if (pos is number and pos < (target_position | float(100))) or (pos is not number and not is_state(c, 'open')) %}
+                    {% set ns.items = ns.items + [c] %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.items }}
+        - condition: template
+          value_template: "{{ covers_to_open | count > 0 }}"
+        - action: cover.open_cover
+          target:
+            entity_id: "{{ covers_to_open }}"
+        - delay:
+            seconds: "{{ open_step_seconds | int(10) }}"
+        - action: cover.stop_cover
+          target:
+            entity_id: "{{ covers_to_open }}"
+        - delay:
+            seconds: 1
+        - variables:
+            still_needs_open: >-
+              {% set ns = namespace(needs_open=false) %}
+              {% for c in cover_list %}
+                {% if states(c) not in ['unavailable', 'unknown'] %}
+                  {% set pos = state_attr(c, 'current_position') %}
+                  {% if (pos is number and pos < (target_position | float(100))) or (pos is not number and not is_state(c, 'open')) %}
+                    {% set ns.needs_open = true %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.needs_open }}
+        - if:
+            - condition: template
+              value_template: >-
+                {{ still_needs_open
+                   and repeat.index < (max_steps | int(15))
+                   and (wait_seconds | int) > 0 }}
+          then:
+            - delay:
+                seconds: "{{ wait_seconds }}"
+
+  - alias: Restore motor speed after opening completes
+    if:
+      - condition: template
+        value_template: >-
+          {{ has_speed_select
+             and final_speed is string
+             and final_speed != '' }}
+    then:
+      - action: select.select_option
+        target:
+          entity_id: "{{ speed_select_entity }}"
+        data:
+          option: "{{ final_speed }}"
