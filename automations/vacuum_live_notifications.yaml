@@ -1,0 +1,470 @@
+blueprint:
+  name: Robot Vacuum Live Notifications
+  description: >-
+    Displays a live-updating notification (Android Live Updates / iOS Live
+    Activities) with cleaning mode (Vacuuming, Mopping, or Vacuum & Mop), live
+    status, progress bar, estimated time remaining, and Pause/Resume/Dock
+    controls while a robot vacuum is running, automatically clearing itself
+    when finished.
+  domain: automation
+  homeassistant:
+    min_version: "2024.8.0"
+  input:
+    vacuum_entity:
+      name: Robot vacuum
+      description: Vacuum entity to monitor and control from the notification.
+      selector:
+        entity:
+          domain: vacuum
+          multiple: false
+    alert_devices:
+      name: Alert devices
+      description: >-
+        Devices running the Home Assistant Companion App (Android, iOS, macOS)
+        that should receive the live vacuum notification.
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    notification_category:
+      name: Notification category
+      description: >-
+        Sets the notification [channel](https://companion.home-assistant.io/docs/notifications/notifications-basic#notification-channels)
+        (Android) and [group / thread-id](https://companion.home-assistant.io/docs/notifications/notifications-basic#grouping)
+        (iOS).
+      default: Vacuum
+      selector:
+        text:
+    notification_icon:
+      name: Notification icon
+      description: >-
+        (Android only) Sets the status bar and Live Update chip icon.
+      default: mdi:robot-vacuum
+      selector:
+        icon:
+          placeholder: mdi:robot-vacuum
+    status_sensor:
+      name: Detailed status sensor
+      description: >-
+        (Optional) Sensor reporting detailed vacuum status (e.g., Roborock
+        status sensor such as segment_cleaning, washing_the_mop, docking).
+      default: ""
+      selector:
+        entity:
+          domain: sensor
+          multiple: false
+    mop_intensity_entity:
+      name: Mop mode / intensity entity
+      description: >-
+        (Optional) Select, sensor, switch, or input_boolean indicating whether
+        mopping is enabled (combined with fan_speed to show Vacuuming, Mopping,
+        or Vacuum & Mop).
+      default: ""
+      selector:
+        entity:
+          domain:
+            - select
+            - sensor
+            - switch
+            - input_boolean
+          multiple: false
+    progress_sensor:
+      name: Cleaning progress (%) sensor
+      description: >-
+        (Optional) Sensor reporting cleaning progress from 0 to 100%.
+      default: ""
+      selector:
+        entity:
+          domain: sensor
+          multiple: false
+    cleaning_time_sensor:
+      name: Elapsed cleaning time sensor
+      description: >-
+        (Optional) Sensor reporting how long the current cleaning run has been
+        active (supports s, min, or h units).
+      default: ""
+      selector:
+        entity:
+          domain: sensor
+          multiple: false
+    estimated_duration_minutes:
+      name: Estimated total cleaning duration
+      description: >-
+        Used with the elapsed cleaning time sensor to estimate progress and
+        remaining time when no native progress (%) sensor is provided. Set to 0
+        to disable time-based estimation.
+      default: 45
+      selector:
+        number:
+          min: 0
+          max: 180
+          step: 1
+          unit_of_measurement: min
+          mode: slider
+    cleaning_area_sensor:
+      name: Cleaned area sensor
+      description: >-
+        (Optional) Sensor reporting the cleaned area for the current run.
+      default: ""
+      selector:
+        entity:
+          domain: sensor
+          multiple: false
+    estimated_total_area:
+      name: Estimated total cleaning area
+      description: >-
+        (Optional) Used with the cleaned area sensor to estimate progress when
+        neither a progress (%) sensor nor time estimation is available. Set to 0
+        to disable area-based estimation.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 5
+          unit_of_measurement: "m²"
+          mode: slider
+
+mode: queued
+max: 5
+max_exceeded: silent
+
+triggers:
+  - id: active
+    trigger: state
+    entity_id: !input vacuum_entity
+    to:
+      - cleaning
+      - returning
+      - paused
+      - error
+  - id: fan_changed
+    trigger: state
+    entity_id: !input vacuum_entity
+    attribute: fan_speed
+  - id: tick
+    trigger: time_pattern
+    seconds: "/30"
+  - id: done
+    trigger: state
+    entity_id: !input vacuum_entity
+    from:
+      - cleaning
+      - returning
+      - paused
+      - error
+    to:
+      - docked
+      - idle
+      - "off"
+  - id: action_pause
+    trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: vacuum-pause
+  - id: action_pause_ios
+    trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      actionName: vacuum-pause
+  - id: action_resume
+    trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: vacuum-resume
+  - id: action_resume_ios
+    trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      actionName: vacuum-resume
+  - id: action_dock
+    trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: vacuum-dock
+  - id: action_dock_ios
+    trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      actionName: vacuum-dock
+
+variables:
+  vacuum_entity: !input vacuum_entity
+  alert_devices: !input alert_devices
+  notification_category: !input notification_category
+  notification_icon: !input notification_icon
+  status_sensor: !input status_sensor
+  mop_intensity_entity: !input mop_intensity_entity
+  progress_sensor: !input progress_sensor
+  cleaning_time_sensor: !input cleaning_time_sensor
+  estimated_duration_minutes: !input estimated_duration_minutes
+  cleaning_area_sensor: !input cleaning_area_sensor
+  estimated_total_area: !input estimated_total_area
+  notification_tag: "vacuum_{{ vacuum_entity[7:] }}"
+  click_url: "/?more-info-entity-id={{ vacuum_entity }}"
+  vacuum_name: "{{ state_attr(vacuum_entity, 'friendly_name') or vacuum_entity }}"
+  pause_action:
+    action: vacuum-pause
+    title: Pause
+  resume_action:
+    action: vacuum-resume
+    title: Resume
+  dock_action:
+    action: vacuum-dock
+    title: Dock
+
+actions:
+  - choose:
+      - alias: Pause vacuum from notification action
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.id in ['action_pause', 'action_pause_ios'] }}"
+          - condition: template
+            value_template: >-
+              {{ (trigger.event.data.tag | default('', true)) == notification_tag
+                 or (
+                   trigger.event.data.action_data is defined
+                   and trigger.event.data.action_data is mapping
+                   and trigger.event.data.action_data.tag == notification_tag
+                 ) }}
+        sequence:
+          - action: vacuum.pause
+            target:
+              entity_id: "{{ vacuum_entity }}"
+
+      - alias: Resume vacuum from notification action
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.id in ['action_resume', 'action_resume_ios'] }}"
+          - condition: template
+            value_template: >-
+              {{ (trigger.event.data.tag | default('', true)) == notification_tag
+                 or (
+                   trigger.event.data.action_data is defined
+                   and trigger.event.data.action_data is mapping
+                   and trigger.event.data.action_data.tag == notification_tag
+                 ) }}
+        sequence:
+          - action: vacuum.start
+            target:
+              entity_id: "{{ vacuum_entity }}"
+
+      - alias: Return vacuum to dock from notification action
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.id in ['action_dock', 'action_dock_ios'] }}"
+          - condition: template
+            value_template: >-
+              {{ (trigger.event.data.tag | default('', true)) == notification_tag
+                 or (
+                   trigger.event.data.action_data is defined
+                   and trigger.event.data.action_data is mapping
+                   and trigger.event.data.action_data.tag == notification_tag
+                 ) }}
+        sequence:
+          - action: vacuum.return_to_base
+            target:
+              entity_id: "{{ vacuum_entity }}"
+
+      - alias: Send or update live vacuum notification while active
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.id in ['active', 'fan_changed', 'tick'] }}"
+          - condition: template
+            value_template: "{{ states(vacuum_entity) in ['cleaning', 'returning', 'paused', 'error'] }}"
+        sequence:
+          - variables:
+              vac_state: "{{ states(vacuum_entity) }}"
+              fan_speed: "{{ state_attr(vacuum_entity, 'fan_speed') | default('', true) | string }}"
+              mop_state: >-
+                {{ states(mop_intensity_entity)
+                   if (mop_intensity_entity is string and mop_intensity_entity != '')
+                   else '' }}
+              is_mopping: "{{ mop_state | lower not in ['', 'off', 'none', 'unavailable', 'unknown'] }}"
+              is_vacuuming: "{{ fan_speed | lower not in ['off', 'none'] }}"
+              cleaning_mode: >-
+                {% if is_vacuuming and is_mopping %}
+                  Vacuum & Mop
+                {% elif is_mopping %}
+                  Mopping
+                {% elif is_vacuuming %}
+                  Vacuuming
+                {% else %}
+                  Cleaning
+                {% endif %}
+              status_text: >-
+                {% set custom_status = states(status_sensor) if (status_sensor is string and status_sensor != '') else '' %}
+                {% if custom_status not in ['', 'unknown', 'unavailable'] %}
+                  {{ custom_status | replace('_', ' ') | title }}
+                {% elif vac_state == 'cleaning' %}
+                  Cleaning
+                {% elif vac_state == 'returning' %}
+                  Returning to Dock
+                {% elif vac_state == 'paused' %}
+                  Paused
+                {% elif vac_state == 'error' %}
+                  Error
+                {% else %}
+                  {{ vac_state | title }}
+                {% endif %}
+              elapsed_min: >-
+                {% if cleaning_time_sensor is string and cleaning_time_sensor != '' and (states(cleaning_time_sensor) | is_number) %}
+                  {% set raw_t = states(cleaning_time_sensor) | float(0) %}
+                  {% set unit = state_attr(cleaning_time_sensor, 'unit_of_measurement') | default('min', true) | lower %}
+                  {% if unit in ['s', 'sec', 'secs', 'second', 'seconds'] %}
+                    {{ raw_t / 60 }}
+                  {% elif unit in ['h', 'hr', 'hrs', 'hour', 'hours'] %}
+                    {{ raw_t * 60 }}
+                  {% else %}
+                    {{ raw_t }}
+                  {% endif %}
+                {% else %}
+                  {{ none }}
+                {% endif %}
+              pct: >-
+                {% if vac_state == 'returning' %}
+                  99
+                {% elif progress_sensor is string and progress_sensor != '' and (states(progress_sensor) | is_number) %}
+                  {{ [0, [states(progress_sensor) | float | round(0) | int, 100] | min] | max }}
+                {% elif elapsed_min is number and (estimated_duration_minutes | float(0)) > 0 %}
+                  {{ [0, [(elapsed_min / (estimated_duration_minutes | float) * 100) | round(0) | int, 99] | min] | max }}
+                {% elif cleaning_area_sensor is string and cleaning_area_sensor != '' and (states(cleaning_area_sensor) | is_number) and (estimated_total_area | float(0)) > 0 %}
+                  {{ [0, [((states(cleaning_area_sensor) | float) / (estimated_total_area | float) * 100) | round(0) | int, 99] | min] | max }}
+                {% else %}
+                  {{ none }}
+                {% endif %}
+              remaining_min: >-
+                {% if vac_state == 'cleaning' and elapsed_min is number %}
+                  {% if progress_sensor is string and progress_sensor != '' and (states(progress_sensor) | is_number) %}
+                    {% set p = states(progress_sensor) | float %}
+                    {% if p > 0 and p < 100 %}
+                      {{ ((elapsed_min * (100 - p)) / p) | round(0) | int }}
+                    {% else %}
+                      {{ none }}
+                    {% endif %}
+                  {% elif (estimated_duration_minutes | float(0)) > 0 %}
+                    {{ [0, ((estimated_duration_minutes | float) - elapsed_min) | round(0) | int] | max }}
+                  {% else %}
+                    {{ none }}
+                  {% endif %}
+                {% else %}
+                  {{ none }}
+                {% endif %}
+              title: "{{ vacuum_name }} — {{ cleaning_mode }}"
+              message: >-
+                {% set parts = [status_text] %}
+                {% if remaining_min is number %}
+                  {% set parts = parts + ['~' ~ remaining_min ~ ' min left'] %}
+                {% elif pct is number and vac_state != 'returning' %}
+                  {% set parts = parts + [pct ~ '%'] %}
+                {% endif %}
+                {% if cleaning_area_sensor is string and cleaning_area_sensor != '' and (states(cleaning_area_sensor) | is_number) and (states(cleaning_area_sensor) | float(0)) > 0 %}
+                  {% set area_val = states(cleaning_area_sensor) | float(0) | round(0) | int %}
+                  {% set area_unit = state_attr(cleaning_area_sensor, 'unit_of_measurement') | default('m²', true) %}
+                  {% set parts = parts + [area_val ~ ' ' ~ area_unit] %}
+                {% endif %}
+                {{ parts | join(' · ') }}
+              critical_text: >-
+                {% if vac_state == 'error' %}
+                  Error
+                {% elif vac_state == 'paused' %}
+                  Paused
+                {% elif vac_state == 'returning' %}
+                  Docking
+                {% elif remaining_min is number %}
+                  {{ remaining_min }}m
+                {% elif pct is number %}
+                  {{ pct }}%
+                {% elif cleaning_mode == 'Mopping' %}
+                  Mop
+                {% else %}
+                  Clean
+                {% endif %}
+              notif_actions: >-
+                {% if vac_state == 'cleaning' %}
+                  {{ [pause_action, dock_action] }}
+                {% elif vac_state in ['paused', 'error'] %}
+                  {{ [resume_action, dock_action] }}
+                {% elif vac_state == 'returning' %}
+                  {{ [pause_action] }}
+                {% else %}
+                  []
+                {% endif %}
+              data:
+                tag: "{{ notification_tag }}"
+                channel: "{{ notification_category }}"
+                group: "{{ notification_category }}"
+                push:
+                  thread-id: "{{ notification_category }}"
+                notification_icon: "{{ notification_icon }}"
+                url: "{{ click_url }}"
+                clickAction: "{{ click_url }}"
+                live_update: true
+                critical_text: "{{ critical_text }}"
+                persistent: true
+                sticky: "true"
+                alert_once: "{{ vac_state != 'error' }}"
+                progress_max: 100
+                progress: "{{ pct | int if pct is number else 0 }}"
+                progress_indeterminate: "{{ pct is not number }}"
+                actions: "{{ notif_actions }}"
+          - condition: template
+            value_template: "{{ states(vacuum_entity) in ['cleaning', 'returning', 'paused', 'error'] }}"
+          - &send-to-mobile-devices
+            repeat:
+              for_each: "{{ alert_devices }}"
+              sequence:
+                - choose:
+                    - conditions: "{{ message == 'clear_notification' }}"
+                      sequence:
+                        - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                          data:
+                            message: clear_notification
+                            data:
+                              tag: "{{ data.tag }}"
+                  default:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      data:
+                        title: "{{ title | default('') }}"
+                        message: "{{ message }}"
+                        data: "{{ dict(data, action_data={'tag': data.tag}) }}"
+
+      - alias: Show 100% completion briefly and clear notification when vacuum is done
+        conditions:
+          - condition: template
+            value_template: "{{ trigger.id == 'done' }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ trigger.from_state is not none
+                     and trigger.from_state.state in ['cleaning', 'returning'] }}
+            then:
+              - variables:
+                  title: "{{ vacuum_name }}"
+                  message: Finished cleaning
+                  data:
+                    tag: "{{ notification_tag }}"
+                    channel: "{{ notification_category }}"
+                    group: "{{ notification_category }}"
+                    push:
+                      thread-id: "{{ notification_category }}"
+                    notification_icon: "{{ notification_icon }}"
+                    url: "{{ click_url }}"
+                    clickAction: "{{ click_url }}"
+                    live_update: true
+                    critical_text: "100%"
+                    persistent: true
+                    alert_once: true
+                    progress_max: 100
+                    progress: 100
+                    progress_indeterminate: false
+                    actions: []
+              - *send-to-mobile-devices
+              - delay:
+                  seconds: 2
+          - variables:
+              message: clear_notification
+              data:
+                tag: "{{ notification_tag }}"
+          - *send-to-mobile-devices

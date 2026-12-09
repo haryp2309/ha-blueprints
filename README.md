@@ -110,6 +110,20 @@ Gradually opens one or more blinds/covers in timed increments ahead of a schedul
 - **Optional Motor Speed Control**: Switch a `select` entity to a quiet opening speed (e.g., `Low`) before starting and restore a target option (e.g., `High`, or the prior speed if left blank) once finished.
 - **Presence & Zone Filtering**: Optionally require one or more selected `person` entities to be inside a chosen `zone` (defaults to `zone.home`).
 
+---
+
+### 8. Robot Vacuum Live Notifications (`automations/vacuum_live_notifications.yaml`)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fharyp2309%2Fha-blueprints%2Fblob%2Fmain%2Fautomations%2Fvacuum_live_notifications.yaml)
+
+Displays a live-updating notification (Android Live Updates / iOS Live Activities) on selected mobile devices while a robot vacuum is active, and automatically clears itself once finished.
+
+**Features:**
+- **Cleaning Mode & Live Status**: Combines `fan_speed` and an optional mop mode/intensity entity to show `Vacuuming`, `Mopping`, or `Vacuum & Mop` alongside a detailed status sensor (e.g., `Segment Cleaning`, `Washing The Mop`, `Returning to Dock`).
+- **Progress Bar & Time Remaining**: Uses a native progress (%) sensor if available, or estimates progress and minutes remaining from your elapsed cleaning time (or cleaned area) sensor and estimated total duration/area, falling back to an indeterminate progress bar when unavailable.
+- **Actionable Controls**: Includes **Pause**, **Resume**, and **Dock** buttons directly on the notification, and tapping the notification opens the vacuum's Home Assistant panel.
+- **Auto-Complete & Clear**: Reaches `100%` briefly on completion and automatically dismisses the live notification when the vacuum returns to `docked` or `idle`.
+
 ## Manual Import Instructions
 
 1. In Home Assistant, go to **Settings** -> **Automations & Scenes** -> **Blueprints**.
