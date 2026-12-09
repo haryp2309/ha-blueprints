@@ -81,7 +81,7 @@ Controls target lights with any 4-button dimmer switch using Home Assistant 2026
 - **Standardized Button Triggers**: Uses `button.pressed` and `button.held` for `event` (`device_class: button`) and `button` entities across ZHA, Matter, Hue, Zigbee2MQTT, and other integrations.
 - **Short Press On/Off & Step Dimming**: Configurable transition duration and short-press dimming step percentage (default `10%`).
 - **Smooth Continuous Hold Dimming**: Uses `button.held` with a configurable `options.interval` (default `500 ms`) and hold step percentage (default `5%`) so holding Dim Up/Down smoothly ramps brightness continuously.
-- **Auto-Brightness Toggle**: Long-pressing On or Off enables or disables an optional auto-brightness automation with a quick blink confirmation.
+- **Boolean Entity Toggle**: Long-pressing On or Off turns on or off an optional boolean entity (`input_boolean` or `switch`) with a quick blink confirmation.
 
 ---
 

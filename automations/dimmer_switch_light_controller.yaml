@@ -4,8 +4,8 @@ blueprint:
     Control target lights with any 4-button dimmer switch using Home
     Assistant's native button triggers (button.pressed and button.held).
     Supports short press On/Off, short press step dimming, continuous
-    press-and-hold fine dimming, and long-press On/Off toggling of an
-    auto-brightness automation with a visual blink confirmation.
+    press-and-hold fine dimming, and long-press On/Off toggling of an optional
+    boolean entity (input_boolean or switch) with a visual blink confirmation.
   domain: automation
   homeassistant:
     min_version: "2026.12.0"
@@ -53,16 +53,18 @@ blueprint:
         target:
           entity:
             domain: light
-    target_auto_brightness_automation:
-      name: Target Auto Brightness Automation
+    target_boolean_entity:
+      name: Target Boolean Entity
       description: >-
-        (Optional) Select the auto-brightness automation to turn on/off on
-        long-press of the On/Off buttons.
-      default: {}
+        (Optional) Select any boolean entity (input_boolean or switch) to turn
+        on/off on long-press of the On/Off buttons.
+      default: ""
       selector:
-        target:
-          entity:
-            domain: automation
+        entity:
+          domain:
+            - input_boolean
+            - switch
+          multiple: false
     short_dim_step_pct:
       name: Short Press Dimming Step
       description: Brightness change percentage per short press of Dim Up/Down.
@@ -160,7 +162,7 @@ variables:
   hold_dim_step_pct: !input hold_dim_step_pct
   hold_dim_interval: !input hold_dim_interval
   transition_seconds: !input transition_seconds
-  target_auto_brightness_automation: !input target_auto_brightness_automation
+  target_boolean_entity: !input target_boolean_entity
   hold_transition_seconds: >-
     {% if hold_dim_interval is mapping %}
       {{ (
@@ -234,16 +236,17 @@ actions:
         sequence:
           - condition: template
             value_template: >-
-              {{ target_auto_brightness_automation is mapping
-                 and target_auto_brightness_automation | length > 0 }}
+              {{ target_boolean_entity is string
+                 and target_boolean_entity != '' }}
           - action: light.turn_off
             target: !input target_light
           - delay:
               milliseconds: 100
           - action: light.turn_on
             target: !input target_light
-          - action: automation.turn_on
-            target: !input target_auto_brightness_automation
+          - action: homeassistant.turn_on
+            target:
+              entity_id: "{{ target_boolean_entity }}"
           - delay:
               milliseconds: 500
 
@@ -252,15 +255,16 @@ actions:
         sequence:
           - condition: template
             value_template: >-
-              {{ target_auto_brightness_automation is mapping
-                 and target_auto_brightness_automation | length > 0 }}
+              {{ target_boolean_entity is string
+                 and target_boolean_entity != '' }}
           - action: light.turn_off
             target: !input target_light
           - delay:
               milliseconds: 100
           - action: light.turn_on
             target: !input target_light
-          - action: automation.turn_off
-            target: !input target_auto_brightness_automation
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ target_boolean_entity }}"
           - delay:
               milliseconds: 500
